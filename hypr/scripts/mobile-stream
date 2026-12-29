@@ -1,0 +1,13 @@
+#!/bin/bash
+
+scrcpy \
+  --max-size=1920 \
+  --max-fps=60 \
+  --video-codec=h264 \
+  --video-bit-rate=16M \
+  --v4l2-sink=/dev/video10 \
+  --v4l2-buffer=150 \
+  --audio-buffer=50 \
+  --no-video-playback \
+  --no-window \
+  --stay-awake

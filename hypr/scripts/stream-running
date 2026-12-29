@@ -1,0 +1,21 @@
+#!/bin/bash
+#
+# hypridle condition helper to avoid lock on sunshine/moonlight session
+
+set -u
+
+readonly VIRT="${STREAM_VIRT_OUTPUT:-STREAM}"
+readonly RTSP_PORT=48010
+
+if hyprctl monitors -j 2>/dev/null |
+    jq -e --arg o "$VIRT" 'any(.[]; .name == $o)' >/dev/null; then
+    echo "output"
+    exit 0
+fi
+
+if ss -Htn state established "( sport = :${RTSP_PORT} )" 2>/dev/null | grep -q .; then
+    echo "rtsp"
+    exit 0
+fi
+
+exit 1

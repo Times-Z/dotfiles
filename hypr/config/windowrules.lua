@@ -1,11 +1,3 @@
--- Rofi
-hl.window_rule({
-    name  = "rofi",
-    match = { class = "Rofi" },
-    opacity      = 0.8,
-    stay_focused = true,
-})
-
 -- Screen sharing & Layout
 hl.window_rule({
     name  = "no-screen-share-vesktop",
@@ -62,11 +54,13 @@ hl.window_rule({
 
 -- Steam Big Picture
 hl.window_rule({
-    name  = "steam-bigpicture",
-    match = { class = "steam", title = ".*Big.*Picture.*" },
-    float  = true,
-    center = true,
-    size   = "1920 1080",
+    name = "steam-bigpicture",
+    match = {
+        class = "^steam$",
+        title = "(?i).*big.?picture.*",
+    },
+    fullscreen = true,
+    float = false,
 })
 
 -- Wakfu

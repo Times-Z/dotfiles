@@ -1,0 +1,40 @@
+{
+    "apps": [
+        {
+            "auto-detach": true,
+            "exclude-global-prep-cmd": false,
+            "exit-timeout": 5,
+            "image-path": "desktop.png",
+            "name": "01 - Desktop",
+            "wait-all": true
+        },
+        {
+            "detached": [
+                "setsid steam steam://open/bigpicture"
+            ],
+            "image-path": "steam.png",
+            "name": "02 - Steam Big Picture",
+            "prep-cmd": [
+                {
+                    "do": "",
+                    "undo": "setsid steam steam://close/bigpicture"
+                }
+            ]
+        },
+        {
+            "auto-detach": true,
+            "cmd": "/home/timesz/.config/sunshine/scripts/launch-gtavi.sh",
+            "elevated": false,
+            "exclude-global-prep-cmd": false,
+            "exit-timeout": 15,
+            "image-path": "/home/timesz/.config/sunshine/covers/igdb_52189.png",
+            "name": "03 - GTA VI",
+            "output": "/home/timesz/.local/share/sunshine/gtavi.log",
+            "wait-all": true,
+            "working-dir": "/home/timesz"
+        }
+    ],
+    "env": {
+        "PATH": "$(PATH):$(HOME)/.local/bin"
+    }
+}

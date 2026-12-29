@@ -7,6 +7,9 @@ hl.monitor({
     scale    = 1.0,
     bitdepth = 10,
     cm       = "wide",
+    -- cm       = "hdredid",
+    -- sdrbrightness = 3,
+    -- sdrsaturation = 1.0,
     vrr      = true,
     supports_hdr = true,
 })
@@ -21,6 +24,7 @@ require("config.decoration")
 require("config.layout")
 require("config.animations")
 require("config.windowrules")
+require("config.steam-bigpicture")
 
 if os.getenv("HYPR_DEBUG") == "true" then
     require("config.debug")

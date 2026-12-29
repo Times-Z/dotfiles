@@ -5,11 +5,24 @@ from pathlib import Path
 from rich.console import Console
 from rich.panel import Panel
 from rich.prompt import Prompt, IntPrompt
-from rich.progress import Progress, SpinnerColumn, BarColumn, TextColumn
-from huggingface_hub import snapshot_download, HfApi
 
 MODELS_DIR = Path("/mnt/sata/models")
 console = Console()
+
+_LLAMA_SEARCH_PATHS = [
+    Path("/usr/bin/llama-server"),
+    Path("/usr/local/bin/llama-server"),
+    *sorted(Path.home().glob(".lmstudio/extensions/backends/llama.cpp-linux-x86_64-vulkan-*/llama-server"), reverse=True),
+    *sorted(Path.home().glob(".lmstudio/extensions/backends/llama.cpp-linux-x86_64-nvidia-cuda-*/llama-server"), reverse=True),
+    *sorted(Path.home().glob(".lmstudio/extensions/backends/llama.cpp-linux-x86_64-avx2-*/llama-server"), reverse=True),
+    Path("/usr/lib/ollama/llama-server"),
+]
+
+def find_llama_server() -> Path | None:
+    for p in _LLAMA_SEARCH_PATHS:
+        if p.exists():
+            return p
+    return None
 
 def download_model():
     model_name = Prompt.ask("Enter model name (e.g. Qwen/Qwen2.5-7B-Instruct-GGUF/qwen2.5-7b-instruct-q8_0.gguf)")
@@ -17,9 +30,21 @@ def download_model():
         console.print("[bold yellow]Download cancelled.[/]")
         return
 
+    try:
+        from huggingface_hub import HfApi
+    except ImportError as e:
+        console.print(f"[bold red]Cannot import huggingface_hub:[/] {e}")
+        console.print("[dim]Fix with: sudo pacman -S python-tqdm  (or pip install --user tqdm)[/]")
+        return
+
     api = HfApi()
-    files = api.list_repo_tree(repo_id=model_name, repo_type="model", recursive=True)
-    gguf_files = [(f.rfilename, getattr(f, "size", 0)) for f in files if f.rfilename.endswith(".gguf")]
+    try:
+        files = api.list_repo_tree(repo_id=model_name, repo_type="model", recursive=True)
+        gguf_files = [(f.path, getattr(f, "size", 0) or 0) for f in files
+                      if getattr(f, "path", "").endswith(".gguf")]
+    except Exception as e:
+        console.print(f"[bold red]Error listing repo:[/] {e}")
+        return
     if not gguf_files:
         console.print("[bold red]No .gguf files found in repo.[/]")
         return
@@ -75,19 +100,20 @@ def main():
         console.print(f"[bold red]Error:[/] Directory {MODELS_DIR} does not exist.", style="red")
         return 1
 
-    models = sorted(list(MODELS_DIR.glob("*.gguf")))
+    def show_menu():
+        models = sorted(MODELS_DIR.rglob("*.gguf"))
+        models = [m for m in models if ".cache" not in m.parts]
+        console.print(Panel("[bold cyan]Llama-Server Launcher[/]", expand=False))
+        console.print(f"Models found in [green]{MODELS_DIR}[/]:\n")
+        if not models:
+            console.print(f"  [bold yellow]No .gguf files found.[/]")
+        for idx, model in enumerate(models, 1):
+            console.print(f"  [bold green]{idx:2d}.[/] {model.relative_to(MODELS_DIR)}")
+        console.print(f"  [bold green] d.[/] Download model from Hugging Face\n")
+        console.print(f"  [bold red] q.[/] Quit\n")
+        return models
 
-    if not models:
-        console.print(f"[bold yellow]No .gguf files found in {MODELS_DIR}[/]")
-        return 1
-
-    console.print(Panel("[bold cyan]Llama-Server Launcher[/]", expand=False))
-    console.print(f"Models found in [green]{MODELS_DIR}[/]:\n")
-
-    for idx, model in enumerate(models, 1):
-        console.print(f"  [bold green]{idx:2d}.[/] {model.name}")
-    console.print(f"  [bold green] d.[/] Download model from Hugging Face\n")
-    console.print(f"  [bold red] q.[/] Quit\n")
+    models = show_menu()
 
     while True:
         choice = Prompt.ask("Choose a number (or 'q' to quit)", default="q")
@@ -96,7 +122,9 @@ def main():
             return 0
         elif choice.lower() == 'd':
             download_model()
-        
+            models = show_menu()
+            continue
+
         try:
             idx = int(choice)
             if 1 <= idx <= len(models):
@@ -111,25 +139,31 @@ def main():
 
     ctx = IntPrompt.ask("Context size (-c)", default=65536)
 
-    console.print("\n[bold green]Starting llama-server...[/]")
+    llama_bin = find_llama_server()
+    if llama_bin is None:
+        console.print("[bold red]Error: 'llama-server' executable not found.[/]")
+        return 1
+
+    console.print(f"\n[bold green]Starting llama-server...[/] [dim]({llama_bin})[/]")
     console.print("-" * 42)
 
     cmd = [
-        "llama-server",
+        str(llama_bin),
         "-m", str(selected_model),
         "-c", str(ctx),
         "--parallel", "1",
+        "-ngl", "99",
         "-fa", "on",
         "-ctk", "q8_0",
         "-ctv", "q8_0",
-        "--no-mmap",
+        "--load-mode", "none",  # replaces the removed --no-mmap
         "--jinja",
         "--host", "0.0.0.0",
         "--port", "8080"
     ]
 
     try:
-        os.execvp("llama-server", cmd)
+        os.execv(str(llama_bin), cmd)
     except FileNotFoundError:
         console.print("[bold red]Error: 'llama-server' executable not found in PATH.[/]")
         return 1

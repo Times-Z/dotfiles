@@ -1,0 +1,19 @@
+#!/bin/bash
+#
+# hypridle condition helper to avoid screesaver in wine games
+
+set -u
+
+readonly GAMES='\*\.exe'
+
+if pgrep -f "$GAMES" >/dev/null 2>&1; then
+    echo "game"
+    exit 0
+fi
+
+if pgrep -x wineserver >/dev/null 2>&1; then
+    echo "wine"
+    exit 0
+fi
+
+exit 1

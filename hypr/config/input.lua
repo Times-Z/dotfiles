@@ -16,4 +16,8 @@ hl.config({
             tap_and_drag = true,
         },
     },
+
+    cursor = {
+        inactive_timeout = 3,
+    },
 })

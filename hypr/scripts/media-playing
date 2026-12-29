@@ -1,0 +1,28 @@
+#!/bin/bash
+#
+# hypridle condition helper.
+# Exits 0 while *something* is playing, 1 otherwise.
+#
+# hypridle only runs the idle action when condition_cmd exits 0, so the conf uses
+#   condition_cmd = ! /home/timesz/.config/hypr/scripts/media-playing
+# i.e. "proceed unless something is playing".
+#
+# Why MPRIS and not PipeWire: sone outputs in exclusive / bit-perfect mode, so the
+# stream never appears in the graph (pactl/pw-dump see nothing). MPRIS is the only
+# reliable "audio is playing" signal here.
+#
+# If playerctl is missing or a player hangs, we simply report "not playing" and the
+# idle behaviour falls back to normal (never a permanently awake screen).
+
+set -u
+
+# hard guard: never let a stuck MPRIS player wedge hypridle's condition check
+readonly TIMEOUT=3
+
+# `playerctl --all-players status` prints one status per player, e.g. "Stopped\nPlaying"
+if timeout "${TIMEOUT}" playerctl --all-players status 2>/dev/null | grep -qx Playing; then
+    echo playing
+    exit 0
+fi
+
+exit 1

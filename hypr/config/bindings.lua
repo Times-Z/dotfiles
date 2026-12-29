@@ -6,7 +6,7 @@ local alt = "ALT"
 hl.bind(ctrl .. " + " .. alt .. " + T", hl.dsp.exec_cmd("kitty"))
 hl.bind(ctrl .. " + " .. alt .. " + Q", hl.dsp.window.close())
 hl.bind(mainMod .. " + E", hl.dsp.exec_cmd("nautilus --new-window ~"))
-hl.bind(alt .. " + space", hl.dsp.exec_cmd("rofi -show drun"))
+hl.bind(alt .. " + space", hl.dsp.exec_cmd("fuzzel --show drun"))
 hl.bind(alt .. " + C", hl.dsp.exec_cmd("kitty --class clipse -e clipse"))
 hl.bind("PRINT", hl.dsp.exec_cmd("grim -g \"$(slurp -d)\" - | satty -f - -o ~/Pictures/Screenshots/screenshot_$(date +'%Y%m%d_%H%M%S').png"))
 hl.bind(mainMod .. " + semicolon", hl.dsp.exec_cmd("smile"))

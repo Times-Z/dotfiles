@@ -14,4 +14,8 @@ hl.config({
 
         layout = "dwindle",
     },
+    render = {
+        direct_scanout = 2,
+        cm_sdr_eotf    = "gamma2.2",
+    },
 })
