@@ -1,0 +1,13 @@
+[Unit]
+Description=Elgato Wave 3: fixed hardware gain + "Wave 3 Clean" as default mic
+After=wireplumber.service pipewire-pulse.service
+Wants=wireplumber.service
+
+[Service]
+Type=oneshot
+# Hardware gain 0..80 (= 0..40 dB)
+Environment=WAVE3_GAIN=28
+ExecStart=%h/.local/bin/wave3-setup
+
+[Install]
+WantedBy=default.target

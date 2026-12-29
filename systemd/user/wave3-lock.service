@@ -1,0 +1,12 @@
+[Unit]
+Description=Elgato Wave 3: lock raw mic software volume at 100%
+After=pipewire-pulse.service wireplumber.service
+BindsTo=pipewire-pulse.service
+
+[Service]
+ExecStart=%h/.local/bin/wave3-lock
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=pipewire-pulse.service
