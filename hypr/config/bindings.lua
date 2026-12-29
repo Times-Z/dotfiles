@@ -8,8 +8,16 @@ hl.bind(ctrl .. " + " .. alt .. " + Q", hl.dsp.window.close())
 hl.bind(mainMod .. " + E", hl.dsp.exec_cmd("nautilus --new-window ~"))
 hl.bind(alt .. " + space", hl.dsp.exec_cmd("fuzzel --show drun"))
 hl.bind(alt .. " + C", hl.dsp.exec_cmd("kitty --class clipse -e clipse"))
-hl.bind("PRINT", hl.dsp.exec_cmd("grim -g \"$(slurp -d)\" - | satty -f - -o ~/Pictures/Screenshots/screenshot_$(date +'%Y%m%d_%H%M%S').png"))
 hl.bind(mainMod .. " + semicolon", hl.dsp.exec_cmd("smile"))
+
+-- Screenshots
+local screenshot = "~/.config/hypr/scripts/screenshot"
+hl.bind("PRINT", hl.dsp.exec_cmd(screenshot .. " area"))                        -- area -> clipboard only (notification: save / annotate)
+hl.bind("SHIFT + PRINT", hl.dsp.exec_cmd(screenshot .. " edit"))                -- area -> satty
+hl.bind(ctrl .. " + PRINT", hl.dsp.exec_cmd(screenshot .. " window"))             -- active window
+hl.bind(alt .. " + PRINT", hl.dsp.exec_cmd(screenshot .. " output"))            -- full monitor, instant (games)
+hl.bind(mainMod .. " + PRINT", hl.dsp.exec_cmd(screenshot .. " ocr"))           -- area -> text (OCR) to clipboard
+hl.bind(mainMod .. " + SHIFT + PRINT", hl.dsp.exec_cmd("hyprpicker -a -n"))      -- color picker
 
 -- Window management
 hl.bind(mainMod .. " + W", hl.dsp.window.fullscreen({mode = 1}))

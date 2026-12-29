@@ -15,6 +15,9 @@ hl.window_rule({
     match = { class = "com.gabm.satty" },
     float  = true,
     center = true,
+    pin               = true,
+    focus_on_activate = true,
+    stay_focused      = true,
 })
 hl.window_rule({
     name  = "loupe-float",

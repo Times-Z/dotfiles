@@ -1,0 +1,229 @@
+#!/bin/bash
+#
+# Screenshot helper grim + slurp + satty + tesseract
+#
+# Usage: screenshot <mode>
+#   area    Select a region (click a window to snap to it) -> clipboard only, notification can save / annotate
+#           (notification image comes from clipse history, temp file only if clipse is not running)
+#   edit    Select a region -> open satty directly
+#   window  Active window -> save + clipboard + notification
+#   output  Focused monitor, instant, no UI -> save + clipboard + notification
+#   ocr     Select a region -> extracted text to clipboard (tesseract)
+#
+# Env:
+#   SCREENSHOT_FREEZE=0   disable screen freeze during selection
+#   SCREENSHOT_OCR_LANG   tesseract languages (default: fra+eng)
+#   SCREENSHOT_OCR_PSM    tesseract page segmentation mode (default: 3)
+
+set -u
+
+readonly DIR="$HOME/Pictures/Screenshots"
+readonly FREEZE="${SCREENSHOT_FREEZE:-1}"
+readonly OCR_LANG="${SCREENSHOT_OCR_LANG:-fra+eng}"
+readonly OCR_PSM="${SCREENSHOT_OCR_PSM:-3}"  # 3 = auto, 6 = single text block
+readonly APP="Screenshot"
+
+FREEZE_PID=""
+
+release_lock() {
+    exec 9>&-
+}
+
+notify() {
+    notify-send -a "$APP" "$@"
+}
+
+die() {
+    notify -u critical "Screenshot failed" "$1"
+    exit 1
+}
+
+freeze() {
+    [[ "$FREEZE" == "1" ]] || return 0
+    command -v hyprpicker >/dev/null || return 0
+    hyprpicker -r -z >/dev/null 2>&1 &
+    FREEZE_PID=$!
+    sleep 0.1
+}
+
+unfreeze() {
+    if [[ -n "$FREEZE_PID" ]]; then
+        kill "$FREEZE_PID" 2>/dev/null
+        wait "$FREEZE_PID" 2>/dev/null
+        FREEZE_PID=""
+    fi
+}
+
+# Visible windows on active workspaces, as slurp boxes (click = easy snap to window)
+window_boxes() {
+    local workspaces
+    workspaces=$(hyprctl -j monitors | jq -c '[.[] | .activeWorkspace.id, .specialWorkspace.id // empty]')
+    hyprctl -j clients | jq -r --argjson ws "$workspaces" \
+        '.[] | select(.mapped and (.hidden | not)) | select(.workspace.id as $id | $ws | index($id))
+         | "\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])"'
+}
+
+select_area() {
+    window_boxes | slurp -d -o 2>/dev/null
+}
+
+active_window_geometry() {
+    hyprctl -j activewindow | jq -r 'select(.at) | "\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])"'
+}
+
+focused_output() {
+    hyprctl -j monitors | jq -r '.[] | select(.focused) | .name'
+}
+
+new_file() {
+    mkdir -p "$DIR"
+    local base f n=1
+    base="$DIR/screenshot_$(date +'%Y%m%d_%H%M%S')"
+    f="$base.png"
+    while [[ -e "$f" ]]; do  # several captures in the same second
+        f="${base}_$((n++)).png"
+    done
+    echo "$f"
+}
+
+# grim <args> -> file, then clipboard + actionable notification in background
+capture_and_notify() {
+    local file
+    file=$(new_file)
+    grim "$@" "$file" || { unfreeze; die "grim failed"; }
+    unfreeze
+    release_lock
+
+    wl-copy --type image/png < "$file"
+
+    (
+        action=$(notify -i "$file" \
+            --action=edit=Annotate \
+            --action=open=Open \
+            --action=dir=Folder \
+            "Screenshot saved" "$(basename "$file")\nCopied to clipboard")
+        case "$action" in
+            edit) satty -f "$file" -o "${file%.png}_annot.png" ;;
+            open) xdg-open "$file" ;;
+            dir)  xdg-open "$DIR" ;;
+        esac
+    ) >/dev/null 2>&1 &
+    disown
+}
+
+readonly CLIPSE_HISTORY="$HOME/.config/clipse/clipboard_history.json"
+
+# Wait for clipse to store the image we just copied, print its file path.
+# $1 = timestamp taken before the copy in format %F %T.%N
+clipse_file_since() {
+    local since="$1" entry recorded path i
+    [[ -f "$CLIPSE_HISTORY" ]] && pgrep -x clipse >/dev/null || return 1
+    for ((i = 0; i < 20; i++)); do  # up to ~1s
+        entry=$(jq -r '.clipboardHistory[0] | select(.filePath) | "\(.recorded)|\(.filePath)"' \
+            "$CLIPSE_HISTORY" 2>/dev/null)
+        recorded="${entry%%|*}"
+        path="${entry#*|}"
+        if [[ -n "$entry" && ! "$recorded" < "$since" && -f "$path" ]]; then
+            echo "$path"
+            return 0
+        fi
+        sleep 0.05
+    done
+    return 1
+}
+
+# grim <args> -> clipboard only
+capture_to_clipboard() {
+    local since img tmp=""
+    since=$(date '+%F %T.%N')
+    grim "$@" - | wl-copy --type image/png
+    [[ "${PIPESTATUS[0]}" == 0 ]] || { unfreeze; die "grim failed"; }
+    unfreeze
+    release_lock
+
+    if ! img=$(clipse_file_since "$since"); then
+        tmp=$(mktemp --tmpdir="${XDG_RUNTIME_DIR:-/tmp}" screenshot_XXXXXX.png)
+        wl-paste --type image/png > "$tmp"
+        img="$tmp"
+    fi
+
+    (
+        action=$(notify -i "$img" \
+            --action=save=Save \
+            --action=edit=Annotate \
+            "Screenshot copied" "Copied to clipboard (not saved)")
+        case "$action" in
+            save)
+                file=$(new_file)
+                cp "$img" "$file"
+                notify -i "$file" "Screenshot saved" "$(basename "$file")"
+                ;;
+            edit) satty -f "$img" ;;  # saves to $DIR via satty config
+        esac
+        [[ -n "$tmp" ]] && rm -f "$tmp"
+    ) >/dev/null 2>&1 &
+    disown
+}
+
+mode="${1:-area}"
+
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/screenshot.lock"
+flock -n 9 || exit 0
+
+trap unfreeze EXIT
+
+case "$mode" in
+    area)
+        freeze
+        geom=$(select_area) || exit 0  # Escape -> cancel silently
+        capture_to_clipboard -g "$geom"
+        ;;
+
+    edit)
+        freeze
+        geom=$(select_area) || exit 0
+        tmp=$(mktemp --suffix=.png)
+        grim -g "$geom" "$tmp" || { rm -f "$tmp"; die "grim failed"; }
+        unfreeze
+        release_lock
+        mkdir -p "$DIR"
+        satty -f "$tmp" -o "$DIR/screenshot_%Y%m%d_%H%M%S.png"
+        rm -f "$tmp"
+        ;;
+
+    window)
+        geom=$(active_window_geometry)
+        [[ -n "$geom" ]] || die "No active window"
+        capture_and_notify -g "$geom"
+        ;;
+
+    output)
+        out=$(focused_output)
+        [[ -n "$out" ]] || die "No focused monitor"
+        capture_and_notify -o "$out"
+        ;;
+
+    ocr)
+        command -v tesseract >/dev/null || die "tesseract is not installed (pacman -S tesseract tesseract-data-fra tesseract-data-eng)"
+        freeze
+        geom=$(select_area) || exit 0
+        tmp=$(mktemp --suffix=.png)
+        grim -g "$geom" "$tmp" || { rm -f "$tmp"; die "grim failed"; }
+        unfreeze
+        release_lock
+        text=$(tesseract "$tmp" - -l "$OCR_LANG" --psm "$OCR_PSM" 2>/dev/null | sed -e 's/[[:space:]]*$//' -e '/./,$!d')
+        rm -f "$tmp"
+        if [[ -z "${text//[[:space:]]/}" ]]; then
+            notify -u low "OCR" "No text detected"
+            exit 0
+        fi
+        printf '%s' "$text" | wl-copy
+        preview=$(printf '%s' "$text" | head -c 200)
+        notify "Text copied" "$preview"
+        ;;
+
+    *)
+        echo "Usage: $(basename "$0") <area|edit|window|output|ocr>" >&2
+        exit 2
+        ;;
+esac
