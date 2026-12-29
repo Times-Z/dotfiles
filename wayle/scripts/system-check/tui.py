@@ -18,7 +18,7 @@ from const import (
     STATUS_WARN,
     Status,
     TUI_REFRESH_SECONDS,
-    UPDATE_SOURCES,
+    UPDATES_MIN_INTERVAL_SECONDS,
     UPDATES_CACHE_SECONDS,
 )
 from panels import (
@@ -32,12 +32,11 @@ from panels import (
     table_caption,
 )
 from updates import (
-    collect_updates,
     load_updates_cache,
     run_updates,
-    save_updates_cache,
+    freshen_updates,
 )
-from util import hostname_facts, worst_of
+from util import has_actionable_alert, has_informational_warning, hostname_facts, worst_of
 
 
 class PagedTable(DataTable):
@@ -123,6 +122,9 @@ class CheckApp(App[None]):
         self.filter = ""
         self.shown = 0
         self.updates_loading = False
+        self.updates_force_pending = False
+        self.updates_manual = False
+        self.last_updates_attempt: datetime | None = None
         self._updates_toast = False
 
     def compose(self) -> ComposeResult:
@@ -228,7 +230,11 @@ class CheckApp(App[None]):
                 cached = self.data[index] or load_updates_cache()
                 data.append(cached)
                 statuses.append(
-                    "" if cached is None else (STATUS_WARN if cached["records"] else STATUS_OK)
+                    "" if cached is None else (
+                        STATUS_WARN
+                        if cached["records"] or cached.get("missing") or cached.get("stale")
+                        else STATUS_OK
+                    )
                 )
                 continue
             try:
@@ -248,12 +254,19 @@ class CheckApp(App[None]):
         self.refresh_detail()
 
     def update_badge(self) -> None:
-        all_ok = all(status == STATUS_OK for status in self.statuses[: len(SECTIONS)])
+        section_states = [
+            (section.name, status)
+            for section, status in zip(TUI_SECTIONS[: len(SECTIONS)], self.statuses[: len(SECTIONS)])
+        ]
+        alert = has_actionable_alert(section_states)
+        info = has_informational_warning(section_states)
         badge = Text.assemble(
             ("system-check ", f"bold {DRACULA['pink']}"),
             (f"· {self.host} · {datetime.now():%H:%M:%S}  ", DRACULA["comment"]),
             (" ALL OK ", f"bold {DRACULA['bg']} on {DRACULA['green']}")
-            if all_ok
+            if not alert and not info
+            else (" INFO ", f"bold {DRACULA['bg']} on {DRACULA['yellow']}")
+            if info
             else (" ALERT ", f"bold {DRACULA['bg']} on {DRACULA['red']}"),
             ("   arrows/PgDn walk · / search · enter logs · esc back · r refresh · q quit", DRACULA["comment"]),
         )
@@ -344,18 +357,23 @@ class CheckApp(App[None]):
     def ensure_updates(self, force: bool = False) -> None:
         """Background refetch when the cache ages without ever blocking the UI"""
         if self.updates_loading:
+            self.updates_force_pending |= force
+            return
+        if (not force and self.last_updates_attempt is not None
+                and (datetime.now() - self.last_updates_attempt).total_seconds() < UPDATES_MIN_INTERVAL_SECONDS):
             return
         cached = self.data[len(SECTIONS)]
         if not force and cached is not None:
             if (datetime.now() - cached["checked"]).total_seconds() < UPDATES_CACHE_SECONDS:
                 return
         self.updates_loading = True
+        self.last_updates_attempt = datetime.now()
+        # Only a keypress skips the hourly floor; the periodic refetch must not.
+        self.updates_manual = force
         self.run_worker(self._updates_worker, thread=True, exclusive=True)
 
     def _updates_worker(self) -> None:
-        updates = collect_updates()
-        if len(updates["missing"]) < len(UPDATE_SOURCES):
-            save_updates_cache(updates)  # so the bar polls benefit too
+        updates = freshen_updates(force=self.updates_manual)
         try:
             self.call_from_thread(self._apply_updates, updates)
         except Exception:  # the app may be gone when a slow fetch returns
@@ -364,16 +382,34 @@ class CheckApp(App[None]):
     def _apply_updates(self, updates: Record) -> None:
         self.updates_loading = False
         self.data[len(SECTIONS)] = updates
-        if self._updates_toast:  # only answer back when u asked for it
+        attempted = updates.get("attempted")
+        if attempted is not None:
+            self.last_updates_attempt = attempted
+        force_pending = self.updates_force_pending
+        self.updates_force_pending = False
+        if self._updates_toast and not force_pending:  # only answer after the requested check finishes
             self._updates_toast = False
             count = len(updates["records"])
-            if updates["missing"]:
+            if updates.get("attempt_state") == "interrupted":
+                minutes = max(1, round(updates.get("retry_after_seconds", 0) / 60))
+                self.notify(f"previous check was interrupted; retry in about {minutes} min",
+                            title="updates", severity="warning", timeout=4.0)
+            elif updates.get("rate_limited"):
+                minutes = max(1, round(updates.get("retry_after_seconds", 0) / 60))
+                self.notify(f"hourly limit; retry in about {minutes} min", title="updates",
+                            severity="warning", timeout=4.0)
+            elif updates.get("checking"):
+                self.notify("another update check is already running", title="updates",
+                            severity="warning", timeout=4.0)
+            elif updates["missing"]:
                 self.notify("sources down: " + " + ".join(updates["missing"]), title="updates",
                             severity="warning", timeout=3.0)
             elif count:
                 self.notify(f"{count} package updates pending", title="updates", timeout=3.0)
             else:
                 self.notify("up to date", title="updates", timeout=3.0)
+        if force_pending:
+            self.ensure_updates(force=True)
         self.refresh_data()
 
     def action_reload_updates(self) -> None:

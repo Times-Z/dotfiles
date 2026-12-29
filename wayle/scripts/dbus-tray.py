@@ -6,6 +6,9 @@ import dbus
 UPower_DEVICE = "org.freedesktop.UPower.Device"
 DBUS_PROPERTIES = "org.freedesktop.DBus.Properties"
 DEVICE_TYPE_MOUSE = 5
+DEVICE_TYPE_KEYBOARD = 6
+DEVICE_TYPE_GAMING_INPUT = 12
+WANTED_TYPES = {DEVICE_TYPE_MOUSE, DEVICE_TYPE_GAMING_INPUT}
 DEVICE_STATES = {
     1: "charging",
     2: "discharging",
@@ -30,13 +33,13 @@ def get_devices():
             UPower_DEVICE,
             dbus_interface=DBUS_PROPERTIES,
         )
-        if int(properties.get("Type", 0)) != DEVICE_TYPE_MOUSE:
+        if int(properties.get("Type", 0)) not in WANTED_TYPES:
             continue
         if not bool(properties.get("IsPresent", True)):
             continue
 
         devices.append({
-            "name": str(properties.get("Model", "Unknown mouse")),
+            "name": str(properties.get("Model", "Unknown device")),
             "pct": round(float(properties.get("Percentage", 0))),
             "state": DEVICE_STATES.get(int(properties.get("State", 0)), "unknown"),
         })

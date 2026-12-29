@@ -1,6 +1,6 @@
 [[modules.custom]]
 id = "system-check"
-command = "python3 ~/.config/wayle/scripts/system-check"
+command = "~/.config/wayle/scripts/.venv-check/bin/python ~/.config/wayle/scripts/system-check"
 interval-ms = 6000
 icon-map = { ok = "tb-shield-check-symbolic", alert = "tb-alert-triangle-symbolic", default = "tb-shield-check-symbolic" }
 icon-show = true

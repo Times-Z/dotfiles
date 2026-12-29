@@ -3,8 +3,9 @@
 
 Bar mode prints a single JSON line where the icon shows health
 the label counts pending package updates and the tooltip lists what
-is wrong across systemd units services jobs clock scrubs disks and
-zombies all without root
+is wrong across systemd units services jobs clock scrubs disks devices
+metadata pressure SMART and hardware events snapper snapshots and zombies
+all without root
 
 The tui flag opens the full screen dashboard with tables filtering
 and journal logs while the run updates flag performs the interactive

@@ -20,7 +20,6 @@ left = ["dashboard", "hyprland-workspaces", "cpu", "ram", "storage", "media", "c
 center = ["window-title"]
 right = [
     "custom-system-check",
-    "custom-mice-battery",
     "clock",
     "network",
     "volume",

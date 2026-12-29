@@ -11,9 +11,15 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from checks import SECTIONS, disk_usage, scrub_judge
+from checks import (
+    SECTIONS, btrfs_space_rows, device_judge, disk_usage, hardware_rows, scrub_duration, scrub_judge, scrub_skipped,
+    snapshot_judge, snapshot_stats, snapper_backup_row, snapper_boot_row, timeline_expected,
+)
 from const import (
+    BTRFS_COUNTERS,
     GIBIB,
+    SCRUB_INTERRUPTED,
+    SNAPPER_LIST_MAX,
     Record,
     STATUS_CRIT,
     STATUS_OK,
@@ -28,7 +34,10 @@ from util import (
     age_text,
     format_uptime,
     matches,
+    recent_age,
     shorten,
+    shorten_tail,
+    stamp_text,
     timestamp_age,
 )
 
@@ -120,7 +129,7 @@ TABLE_SPECS: Final[dict[str, tuple[tuple[str, ...], Callable[..., list[Any]]]]] 
     "UPDATES": (("MANAGER", "PACKAGE", "OLD", "NEW", "DESCRIPTION"), updates_table),
 }
 
-# the dashboard nav with the nine health sections plus pending updates
+# the dashboard nav with the thirteen health sections plus pending updates
 # which no health tooltip shows and the app refetches in background
 # while its rows stay empty for the table builders
 TUI_SECTIONS: Final[list[Section]] = [*SECTIONS, Section("UPDATES", collect_updates, lambda data: [])]
@@ -134,6 +143,18 @@ def table_caption(name: str, data: Record) -> str:
         managers = [record["manager"] for record in data["records"]]
         age = age_text((datetime.now() - data["checked"]).total_seconds())
         note = f" · missing {' + '.join(data['missing'])}" if data.get("missing") else ""
+        if data.get("stale"):
+            note += " · stale cache"
+        if data.get("rate_limited"):
+            minutes = max(1, round(data.get("retry_after_seconds", 0) / 60))
+            note += f" · auto-check in {minutes}m, u rechecks now"
+        if data.get("attempt_state") == "interrupted":
+            minutes = max(1, round(data.get("retry_after_seconds", 0) / 60))
+            note += f" · last check interrupted, retry in {minutes}m"
+        elif data.get("checking"):
+            note += " · check in progress"
+        elif data.get("limiter_error"):
+            note += " · check skipped, limiter state unavailable"
         return (f"pending updates · {managers.count('PACMAN')} pacman · "
                 f"{managers.count('AUR')} aur{note} · checked {age} ago")
     if not isinstance(data, list):
@@ -233,23 +254,37 @@ def clock_panel(data: Any) -> Any:
 
 
 def scrub_panel(data: Any) -> Any:
-    """One line per scrub timer mounted or not"""
-    records = sorted((info for info in (data or []) if info["timer"]), key=lambda info: info["instance"])
+    """One line per scrub filesystem whether it has a timer or not"""
+    records = sorted(
+        (info for info in (data or []) if info["timer"] or info["mount"]), key=lambda info: info["instance"]
+    )
     if not records:
         return Panel(Text("no btrfs scrub timers found", style=DRACULA["yellow"]), title="scrub")
     rows: list[Sequence[Any]] = []
+    reports: list[Text] = []
     for info in records:
-        age = timestamp_age(info["last"])
-        next_bits = info["next"].split()
-        next_text = f"{next_bits[1]} {next_bits[2][:5]}" if len(next_bits) > 2 else "-"
+        skipped = scrub_skipped(info)
+        age = timestamp_age(info["finished"] or info["started"])
         glyph, color = STATUS_GLYPHS[scrub_judge(info)[2] if info["mount"] else ""]
+        name = info["mount"] or f"({info['instance']})"
+        outcome = ("skipped" if skipped
+                   else info["status"] if info["status"] in SCRUB_INTERRUPTED else info["result"])
         rows.append((
-            info["mount"] or f"({info['instance']})", info["instance"], info["state"],
-            age[1] if age else "never", next_text, info["result"], info["exit"],
+            name, info["instance"], info["state"] or "none", age[1] if age else "never",
+            stamp_text(info["finished"] or info["started"]) or "-", scrub_duration(info) or "-",
+            stamp_text(info["next"]) or "-", outcome, info["exit"] or "-",
             Text(glyph, style=color),
         ))
+        if skipped:
+            reports.append(Text(f"{name}: last attempt skipped, filesystem not mounted", style=DRACULA["yellow"]))
+        elif info["report"]:
+            style = (DRACULA["red"] if info["errors"]
+                     else DRACULA["yellow"] if info["status"] in SCRUB_INTERRUPTED
+                     else DRACULA["comment"])
+            reports.append(Text(f"{name}: scrub {info['report']}", style=style))
     return table_panel(
-        "btrfs scrubs", ("FILESYSTEM", "TIMER", "ENABLED", "LAST", "NEXT", "RESULT", "EXIT", ""), rows
+        "btrfs scrubs", ("FILESYSTEM", "TIMER", "ENABLED", "LAST", "RAN AT", "TAKEN", "NEXT", "RESULT", "EXIT", ""),
+        rows, extra=Group(*reports) if reports else None,
     )
 
 
@@ -278,6 +313,165 @@ def disk_panel(data: Any) -> Any:
     return table_panel("disks", ("FILESYSTEM", "DEVICE", "SIZE", "FREE", "USE"), rows, extra=extra)
 
 
+def device_panel(data: Any) -> Any:
+    """Cumulative io counters per block device with the files holding unreadable blocks under them"""
+    stats = (data or {}).get("stats", {})
+    if not stats:
+        return Panel(Text("no btrfs device stats read", style=DRACULA["yellow"]), title="devices",
+                     border_style=DRACULA["yellow"])
+    homes = (data or {}).get("homes", {})
+    changed = (data or {}).get("changed", {})
+    reasons = (data or {}).get("reasons", {})
+    rows: list[Sequence[Any]] = []
+    for device, counters in sorted(stats.items()):
+        glyph, color = STATUS_GLYPHS[
+            device_judge(device, counters, changed.get(device), reasons.get(device, ""))[2]
+        ]
+        rows.append((device, homes.get(device, "?"),
+                     *(str(counters.get(name, 0)) for name in BTRFS_COUNTERS), Text(glyph, style=color)))
+    extra: Any = damaged_panel((data or {}).get("damaged", {}))
+    failures = (data or {}).get("failures", [])
+    if failures:
+        notes = Group(*(Text(f"stats unavailable: {mount}", style=DRACULA["yellow"]) for mount in failures))
+        extra = Group(*([extra] if extra else []), notes)
+    return table_panel(
+        "btrfs devices", ("DEVICE", "FILESYSTEM", "WRITE", "READ", "FLUSH", "CORRUPT", "GEN", ""), rows,
+        extra=extra,
+    )
+
+
+def btrfs_space_panel(data: Any) -> Any:
+    """Metadata allocation plus estimated headroom before Btrfs must allocate another chunk"""
+    rows: list[Sequence[Any]] = []
+    status_by_mount = {label.removeprefix("BTRFS SPACE "): status
+                       for label, _, status in btrfs_space_rows(data)}
+    for space in (data or {}).get("spaces", []):
+        status = status_by_mount.get(space["mount"], "")
+        glyph, color = STATUS_GLYPHS[status]
+        rows.append((
+            space["mount"], space["profile"], f"{space['used_percent']:.0f}%",
+            f"{space['metadata_total'] / GIBIB:.1f} GiB",
+            f"{space['headroom'] / GIBIB:.1f} GiB",
+            f"{space['unallocated'] / GIBIB:.0f} GiB",
+            Text(glyph, style=color),
+        ))
+    for mount in (data or {}).get("failures", []):
+        rows.append((mount, "unavailable", "-", "-", "-", "-", Text("!", style=DRACULA["yellow"])))
+    if not rows:
+        return Panel(Text("no Btrfs filesystems found", style=DRACULA["comment"]), title="btrfs space")
+    return table_panel(
+        "btrfs metadata headroom",
+        ("FILESYSTEM", "PROFILE", "USED", "ALLOCATED", "HEADROOM*", "UNALLOCATED", ""),
+        rows,
+        extra=Text("* free in current metadata chunks + estimated allocatable metadata",
+                   style=DRACULA["comment"]),
+    )
+
+
+def hardware_panel(data: Any) -> Any:
+    """SMART sensor readings and recent hardware events from smartd and the kernel"""
+    rows: list[Sequence[Any]] = []
+    for label, detail, status in hardware_rows(data or {}):
+        glyph, color = STATUS_GLYPHS[status]
+        rows.append((label, detail, Text(glyph, style=color)))
+    return table_panel(
+        "drive & hardware health",
+        ("DEVICE / SOURCE", "STATUS", ""),
+        rows,
+        border=DRACULA["orange"],
+    )
+
+
+def damaged_panel(damaged: dict[str, dict[str, Any]]) -> Any:
+    """The files the kernel caught holding unreadable blocks as one small table"""
+    blocks = [(block, device, entry.get("logged"))
+              for device, entry in damaged.items() for block in entry.get("files", [])]
+    if not blocks:
+        return None
+    table = Table(title="unreadable blocks", title_style=f"bold {DRACULA['pink']}", header_style=DRACULA["comment"])
+    table.add_column("FILE")
+    table.add_column("BLOCKS", justify="right")
+    table.add_column("DEVICE")
+    table.add_column("SEEN")
+    blocks.sort(key=lambda item: -len(item[0]["offsets"]))
+    for block, device, logged in blocks[:TUI_ROW_LIMIT]:
+        seen = timestamp_age(logged.isoformat(sep=" "))[1] if logged else "-"
+        table.add_row(shorten_tail(block["path"] or f"inode {block['inode']}", 62),
+                      str(len(block["offsets"])), device, seen)
+    if len(blocks) > TUI_ROW_LIMIT:
+        table.add_row(f"... {len(blocks) - TUI_ROW_LIMIT} more", "", "", "")
+    return table
+
+
+def snapper_timers_table(timers: list[dict[str, Any]]) -> Any:
+    """Each snapper timer with what it is set to and what its service last returned"""
+    table = Table(title="snapper timers", title_style=f"bold {DRACULA['cyan']}", header_style=DRACULA["comment"])
+    for header in ("TIMER", "ENABLED", "STATE", "LAST RUN", "NEXT", "RESULT", ""):
+        table.add_column(header)
+    for timer in timers:
+        status = (STATUS_CRIT if timer["result"] not in ("", "success")
+                  else STATUS_WARN if timer["state"] != "enabled" or timer["active"] != "active" else STATUS_OK)
+        glyph, color = STATUS_GLYPHS[status]
+        table.add_row(timer["name"], timer["state"] or "-", timer["active"] or "-",
+                      recent_age(timer["last"]) if timer["last"] else "never",
+                      stamp_text(timer["next"]) or "-", timer["result"] or "-", Text(glyph, style=color))
+    return table
+
+
+def snapper_newest_table(configs: list[dict[str, Any]]) -> Any:
+    """The newest snapshots of every config with what they were taken for"""
+    table = Table(title="newest snapshots", title_style=f"bold {DRACULA['cyan']}", header_style=DRACULA["comment"])
+    for header in ("CONFIG", "NUM", "AGE", "TYPE", "CLEANUP", "DESCRIPTION"):
+        table.add_column(header)
+    for entry in configs:
+        for snap in sorted(entry["snapshots"], key=lambda info: info["date"], reverse=True)[:SNAPPER_LIST_MAX]:
+            table.add_row(entry["config"], snap["num"], recent_age(snap["date"]), snap["type"],
+                          snap["cleanup"] or "none", shorten(snap["description"], 44))
+    return table
+
+
+def snapper_notes(data: Any, configs: list[dict[str, Any]]) -> list[Any]:
+    """The snbk targets and the boot entries as one captioned line each"""
+    lines = [snapper_backup_row(
+                 configs, data["targets"], data["timers"], data.get("backup_config_errors", [])
+             ),
+             snapper_boot_row(data["grub"], sum(len(entry["snapshots"]) for entry in configs))]
+    return [Text(f"{label}  {detail}", style=STATUS_GLYPHS[status][1]) for label, detail, status in lines if detail]
+
+
+def snapper_panel(data: Any) -> Any:
+    """Configs with their counts cadence and leaks then the timers the newest snapshots and the verdicts"""
+    if not (data or {}).get("available", True):
+        return Panel(Text("snapper list-configs unavailable", style=DRACULA["yellow"]), title="snapper",
+                     border_style=DRACULA["yellow"])
+    configs = (data or {}).get("configs", [])
+    if not configs:
+        return Panel(Text("no snapper configs read", style=DRACULA["yellow"]), title="snapper",
+                     border_style=DRACULA["yellow"])
+    rows: list[Sequence[Any]] = []
+    for entry in configs:
+        stats = snapshot_stats(entry)
+        expected = timeline_expected(data, entry["config"])
+        glyph, color = STATUS_GLYPHS[snapshot_judge(entry, expected)[2]]
+        sealed = bool(entry["sealed"])
+        rows.append((
+            entry["config"], entry["subvolume"], "?" if sealed else str(stats["count"]),
+            "?" if sealed else recent_age(stats["newest"]),
+            "?" if sealed else (recent_age(stats["timeline"]) if stats["timeline"]
+                                else ("none" if expected else "off")),
+            " ".join(f"{name} {count}" for name, count in sorted(stats["cleanups"].items())) or "-",
+            "-" if sealed else f"{len(entry['leaked'])}/{entry['broken']}", Text(glyph, style=color),
+        ))
+    blocks = [snapper_timers_table(data["timers"])]
+    if any(config["snapshots"] for config in configs):
+        blocks.append(snapper_newest_table(configs))
+    blocks += snapper_notes(data, configs)
+    return table_panel(
+        "snapper configs", ("CONFIG", "SUBVOLUME", "SNAPS", "LAST", "TIMELINE", "CLEANUPS", "LEAKED/BROKEN", ""),
+        rows, border=DRACULA["purple"], extra=Group(*blocks),
+    )
+
+
 def zombie_panel(data: Any) -> Any:
     """Defunct processes and the parents that never reaped them"""
     zombies = data or []
@@ -294,5 +488,7 @@ def zombie_panel(data: Any) -> Any:
 # flat sections rendered as rich panels and drillable ones use the specs
 FLAT_PANELS: Final[dict[str, Callable[[Record], Any]]] = {
     "SYSTEM": system_panel, "JOBS": jobs_panel, "CLOCK": clock_panel,
-    "SCRUB": scrub_panel, "DISK": disk_panel, "ZOMBIES": zombie_panel,
+    "SCRUB": scrub_panel, "DISK": disk_panel, "BTRFS SPACE": btrfs_space_panel,
+    "DEVICES": device_panel, "ZOMBIES": zombie_panel,
+    "SNAPPER": snapper_panel, "HARDWARE": hardware_panel,
 }
