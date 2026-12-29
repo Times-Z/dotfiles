@@ -101,7 +101,7 @@ CONFIG_DIRS=(
     vkBasalt
     streamrip
     wayle
-    wireplumber.conf.d
+    wireplumber
     xdg-desktop-portal
     fontconfig
     gtk-4.0
