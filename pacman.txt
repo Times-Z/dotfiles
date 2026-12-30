@@ -167,6 +167,7 @@ pyside6
 python-levenshtein
 python-pip
 python-psutil
+python-tqdm
 qbittorrent
 qemu-base
 qemu-hw-usb-host
@@ -202,10 +203,14 @@ strace
 stress
 stress-ng
 swayidle
+swh-plugins
 swtpm
 sysstat
 system-config-printer
 terminus-font
+tesseract
+tesseract-data-eng
+tesseract-data-fra
 tiled
 tk
 tree
@@ -282,6 +287,7 @@ vulkan-tools
 vulkan-validation-layers
 wayland-utils
 wev
+wf-recorder
 wget
 wine
 wireless-regdb

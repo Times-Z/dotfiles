@@ -17,11 +17,11 @@ hyprsysteminfo
 imhex
 irondeck-git
 llama-cpp-rocm-git
-lsfg-vk
 marp-cli-bin
 minecraft-launcher
 nautilus-open-any-terminal-git
 new-lg4ff-dkms-git
+obs-backgroundremoval
 obs-tuna
 ocenaudio-bin
 opencode-desktop-bin
