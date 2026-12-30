@@ -25,6 +25,8 @@ require("config.layout")
 require("config.animations")
 require("config.windowrules")
 require("config.steam-bigpicture")
+require("config.float-clamp")
+require("config.stream-layout")
 
 if os.getenv("HYPR_DEBUG") == "true" then
     require("config.debug")

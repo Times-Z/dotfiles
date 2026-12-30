@@ -4,15 +4,10 @@
 
 set -u
 
-readonly GAMES='\*\.exe'
+readonly GAMES='\.exe|pengvin title|wineserver'
 
 if pgrep -f "$GAMES" >/dev/null 2>&1; then
-    echo "game"
-    exit 0
-fi
-
-if pgrep -x wineserver >/dev/null 2>&1; then
-    echo "wine"
+    echo "In game"
     exit 0
 fi
 

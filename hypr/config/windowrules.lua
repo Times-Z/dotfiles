@@ -66,13 +66,13 @@ hl.window_rule({
     float = false,
 })
 
--- Wakfu
-hl.window_rule({
-    name  = "wakfu",
-    match = { class = "com-ankamagames-wakfu-client-WakfuClient" },
-    rounding   = 0,
-    fullscreen = true,
-})
+-- -- Wakfu
+-- hl.window_rule({
+--     name  = "wakfu",
+--     match = { class = "com-ankamagames-wakfu-client-WakfuClient" },
+--     rounding   = 0,
+--     fullscreen = true,
+-- })
 
 -- Clipse
 hl.window_rule({

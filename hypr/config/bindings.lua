@@ -36,6 +36,7 @@ hl.bind(mainMod .. " + SHIFT + quotedbl", hl.dsp.window.move({workspace = 3}))
 hl.bind(mainMod .. " + SHIFT + apostrophe", hl.dsp.window.move({workspace = 4}))
 hl.bind(mainMod .. " + SHIFT + parenleft", hl.dsp.window.move({workspace = 5}))
 hl.bind(mainMod .. " + SHIFT + minus", hl.dsp.window.move({workspace = 6}))
+hl.bind(mainMod .. " + SHIFT + e", hl.dsp.window.move({workspace = "name:stream"}))
 
 -- Move focus with arrow keys
 hl.bind(mainMod .. " + left", hl.dsp.focus({direction = "left"}))
