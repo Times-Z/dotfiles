@@ -1,6 +1,7 @@
 [bar]
 scale = 1
 location = "top"
+layer = "bottom"
 rounding = "none"
 background-opacity = 80
 bg = "bg-base"
