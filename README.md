@@ -20,7 +20,7 @@ My Arch Linux config with Hyprland, on a 49" 32:9 screen. I use it every day for
 - [Hyprland](hypr/), configured in Lua, with hyprlock, hypridle and hyprpaper
 - [Wayle](wayle/) for the bar, the dashboard and notifications
 - [Fuzzel](fuzzel/) as launcher, [clipse](clipse/) for clipboard history
-- [kitty](kitty/) with the Delugia Code font, [zsh](.zshrc) with oh-my-zsh, [Neovim](nvim/)
+- [kitty](kitty/) with the CaskaydiaCove Nerd Font Code font, [zsh](.zshrc) with oh-my-zsh, [Neovim](nvim/)
 - [PipeWire](pipewire/) and [WirePlumber](wireplumber/) for audio
 - [MangoHud](MangoHud/), [vkBasalt](vkBasalt/), [lsfg-vk](lsfg-vk/) and gamescope for games, [Sunshine](sunshine/) to stream them
 
