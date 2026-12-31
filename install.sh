@@ -88,24 +88,27 @@ copy_config() {
 }
 
 CONFIG_DIRS=(
+    autostart
     clipse
-    MangoHud
+    fontconfig
+    fuzzel
     gpicview
+    gtk-4.0
+    hu.irl.cameractrls
     hypr
     kitty
     lsfg-vk
+    MangoHud
     nvim
+    pipewire
     ranger
-    systemd
-    fuzzel
-    vkBasalt
     streamrip
+    sunshine
+    systemd
+    vkBasalt
     wayle
     wireplumber
     xdg-desktop-portal
-    fontconfig
-    gtk-4.0
-    pipewire
 )
 
 for dir in "${CONFIG_DIRS[@]}"; do
