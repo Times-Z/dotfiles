@@ -26,7 +26,6 @@ colord
 cups
 darktable
 directx-shader-compiler
-discord
 dkms
 dmenu
 dmidecode
@@ -77,7 +76,6 @@ hyprlock
 hyprpaper
 hyprpicker
 hyprpwcenter
-hyprshot
 inkscape
 inotify-tools
 iptables
@@ -176,7 +174,6 @@ qt6-wayland
 radicle
 ranger
 reflector
-rkhunter
 rng-tools
 rocm-hip-sdk
 rocm-opencl-sdk
@@ -295,7 +292,6 @@ wireless_tools
 wireplumber
 wl-clipboard
 wlr-randr
-wofi
 xdg-desktop-portal-gtk
 xdg-desktop-portal-hyprland
 xdo
